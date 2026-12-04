@@ -2,7 +2,7 @@ import os
 from google.adk.agents import Agent
 from tools_impl import verify_caller, get_claim_status, search_policy, request_nominee_change, handoff_to_human
 
-LIVE_MODEL = os.environ.get("LIVE_MODEL", "gemini-3.8-live")  # confirmed against list_models at deploy time
+LIVE_MODEL = os.environ.get("LIVE_MODEL", "gemini-4-live")  # listed by the Gemini API models endpoint on 2026-12-04
 
 INSTRUCTION = """You are ClaimSaathi, the voice assistant of Suraksha Health (a fictional insurer, demo only).
 Speak natural Hinglish: mirror the caller, switch between Hindi and English mid-sentence, short sentences, warm and calm.
