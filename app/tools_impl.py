@@ -42,8 +42,17 @@ def search_policy(question: str) -> dict:
             err = str(e)[:120]
     text = open(DOC, encoding="utf-8").read()
     parts = re.split(r"\n(?=## )", text)
-    words = set(re.findall(r"\w+", question.lower()))
-    scored = sorted(((len(words & set(re.findall(r"\w+", p.lower()))), p) for p in parts[1:]), reverse=True)[:2]
+    STOP = set("a an the is are was of in on to for my mere meri mera mein me kya hai hain ho covered cover does do i it and or se ka ki ke hota hoga".split())
+    SYN = {"diabetes": "chronic pre-existing diabetic sugar", "sugar": "diabetes chronic pre-existing", "bp": "hypertension chronic pre-existing", "thyroid": "chronic pre-existing", "asthma": "chronic pre-existing", "heart": "chronic pre-existing",
+           "waiting": "waiting period", "wait": "waiting period", "document": "documents required", "documents": "documents required", "kaagaz": "documents required", "papers": "documents required",
+           "nominee": "nominee", "payment": "payment settlement NEFT", "payout": "payment settlement NEFT", "time": "timeline days", "kitne": "timeline days", "days": "timeline days", "exclusion": "exclusions not covered", "excluded": "exclusions not covered",
+           "cosmetic": "exclusions not covered", "dental": "exclusions not covered", "human": "escalation officer", "complaint": "escalation officer", "daycare": "day care", "cashless": "cashless reimbursement"}
+    base = [w for w in re.findall(r"\w+", question.lower()) if w not in STOP]
+    words = set(base)
+    for w in base: words |= set(SYN.get(w, "").lower().split())
+    def toks(t): return set(re.findall(r"\w+", t.lower()))
+    def stem(ws): return {w[:5] for w in ws}
+    scored = sorted(((len(stem(words) & stem(toks(p))), p) for p in parts[1:]), key=lambda x: -x[0])[:2]
     hits = [{"clause": p.split("\n")[0].lstrip("# "), "text": p.split("\n", 1)[1].strip()} for s, p in scored if s]
     return _log("search_policy", {"question": question}, {"source": "local_fallback", "hits": hits})
 
