@@ -47,6 +47,7 @@ async def ws(sock: WebSocket):
         speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Aoede"))),
     )
     t_last_user_audio = {"t": None}; first_audio = {"done": False}; tok = {"in": 0, "out": 0}
+    q.send_content(types.Content(role="user", parts=[types.Part(text="[Call connected. Greet the caller briefly in Hinglish as ClaimSaathi from Suraksha Health and ask how you can help.]")]))
     async def up():
         while True:
             m = await sock.receive()
