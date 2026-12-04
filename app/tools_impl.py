@@ -47,6 +47,7 @@ def _post(path, body):
         return json.loads(e.read() or b"{}") | {"http_status": e.code}
 
 def _log(name, args, res):
+    print('TOOL', name, json.dumps(res)[:300], flush=True)
     TRACE.append({"tool": name, "args": {k: ("***" if k == "dob" else v) for k, v in args.items()}, "result": res})
     return res
 
@@ -72,7 +73,7 @@ def search_policy(question: str) -> dict:
             hits = []
             for r in resp.results:
                 d = dict(r.document.struct_data or {})
-                if d.get("text"): hits.append({"clause": d.get("title", ""), "text": d["text"]})
+                if d.get("text"): hits.append({"clause": d.get("title", ""), "clause_number": (re.search(r"Clause\s+([\d.]+)", d.get("title", "")) or [None, ""])[1], "text": d["text"]})
             if not hits: raise RuntimeError("no vertex hits")
             return _log("search_policy", {"question": question}, {"source": "vertex_ai_search", "hits": hits})
         except Exception as e:  # fall through to local
@@ -90,7 +91,7 @@ def search_policy(question: str) -> dict:
     def toks(t): return set(re.findall(r"\w+", t.lower()))
     def stem(ws): return {w[:5] for w in ws}
     scored = sorted(((len(stem(words) & stem(toks(p))), p) for p in parts[1:]), key=lambda x: -x[0])[:2]
-    hits = [{"clause": p.split("\n")[0].lstrip("# "), "text": p.split("\n", 1)[1].strip()} for s, p in scored if s]
+    hits = [{"clause": p.split("\n")[0].lstrip("# "), "clause_number": (re.search(r"Clause\s+([\d.]+)", p.split("\n")[0]) or [None, ""])[1], "text": p.split("\n", 1)[1].strip()} for s, p in scored if s]
     return _log("search_policy", {"question": question}, {"source": "local_fallback", "hits": hits})
 
 def request_nominee_change(policy_id: str, date_of_birth: str, new_nominee: str, caller_confirmed_readback: bool) -> dict:
