@@ -4,7 +4,7 @@ body{font-family:system-ui,sans-serif;margin:0;background:#f4f6fb;color:#1b2430}
 header{background:#0b3d91;color:#fff;padding:12px 20px;display:flex;justify-content:space-between}
 main{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;padding:16px}
 .card{background:#fff;border-radius:10px;padding:14px;box-shadow:0 1px 4px #0002}
-#log div{margin:6px 0;padding:8px 10px;border-radius:8px}.u{background:#e8f0fe}.a{background:#e6f4ea}
+#log{height:62vh;overflow-y:auto;scroll-behavior:smooth;margin-top:10px}#log div{margin:6px 0;padding:8px 10px;border-radius:8px;font-size:16px;line-height:1.4}#log .u::before{content:'You  ';font-weight:600;color:#0b3d91}#log .a::before{content:'ClaimSaathi  ';font-weight:600;color:#188038}#log .live{opacity:.75}.u{background:#e8f0fe}.a{background:#e6f4ea}
 .clause{border-left:4px solid #f9ab00;background:#fff8e1;padding:6px 10px;margin-top:6px;font-size:13px}
 pre{background:#10151c;color:#d6e2f0;padding:8px;border-radius:8px;font-size:12px;overflow:auto;max-height:220px}
 .kpi{display:flex;gap:14px}.kpi div{flex:1;text-align:center}.kpi b{font-size:22px;display:block}
@@ -24,7 +24,7 @@ small{color:#5b6672}
 <script>
 // Hooks for the voice backend: addTurn(role,text,clause), addTrace(obj), setCost(inr), setLatency(ms)
 const $=id=>document.getElementById(id);
-window.addTurn=(r,t,c)=>{const d=document.createElement('div');d.className=r==='user'?'u':'a';d.textContent=t;
+window.addTurn=(r,t,c)=>{const d=document.createElement('div');d.className=r==='user'?'u':'a';d.textContent=t||'\u200b';
  if(c){const k=document.createElement('div');k.className='clause';k.textContent='Policy wording: '+c;d.appendChild(k)}
  $('log').appendChild(d)};
 window.addTrace=o=>{const t=$('trace');t.textContent=(t.textContent==='(none yet)'?'':t.textContent+'\n')+JSON.stringify(o)};
@@ -34,8 +34,14 @@ window.setLatency=ms=>$('latency').textContent=ms;
 // ---- voice wiring ----
 let ws,ctx,proc,stream,playT=0,cur={user:null,agent:null};
 const mic=$('mic');
-function upd(role,text,partial){ if(!cur[role]){window.addTurn(role,'');const l=$('log');cur[role]=l.lastChild}
- cur[role].firstChild.textContent=(cur[role].firstChild.textContent+text); if(!partial)cur[role]=null; }
+function upd(role,text,partial){
+ // partial chunks append; the final message carries the full sentence and replaces the caption
+ if(!cur[role]){ window.addTurn(role,'');cur[role]=$('log').lastChild;cur[role].dataset.acc=''}
+ const el=cur[role];
+ if(partial){el.dataset.acc+=text;el.firstChild.textContent=el.dataset.acc}
+ else{el.firstChild.textContent=text;cur[role]=null}
+ el.classList.toggle('live',partial);
+ const l=$('log');l.scrollTop=l.scrollHeight}
 function play(buf){const i16=new Int16Array(buf),f=new Float32Array(i16.length);for(let i=0;i<i16.length;i++)f[i]=i16[i]/32768;
  const ab=ctx.createBuffer(1,f.length,24000);ab.copyToChannel(f,0);const s=ctx.createBufferSource();s.buffer=ab;s.connect(ctx.destination);
  playT=Math.max(playT,ctx.currentTime);s.start(playT);playT+=ab.duration}
