@@ -1,0 +1,4 @@
+google-adk
+fastapi
+uvicorn[standard]
+google-cloud-discoveryengine

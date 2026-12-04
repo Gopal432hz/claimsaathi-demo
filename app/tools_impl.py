@@ -1,0 +1,60 @@
+"""Tools the ClaimSaathi agent can call. Mock insurer API + policy grounding."""
+import os, re, json, urllib.request
+
+API = os.environ.get("INSURER_API", "http://127.0.0.1:8081")
+DOC = os.path.join(os.path.dirname(__file__), "..", "docs", "suraksha-policy-wording.md")
+TRACE = []  # (name, args, result) recorded for the UI trace panel
+
+def _post(path, body):
+    req = urllib.request.Request(API + path, json.dumps(body).encode(), {"content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read() or b"{}") | {"http_status": e.code}
+
+def _log(name, args, res):
+    TRACE.append({"tool": name, "args": {k: ("***" if k == "dob" else v) for k, v in args.items()}, "result": res})
+    return res
+
+def verify_caller(policy_id: str, date_of_birth: str) -> dict:
+    """Verify the caller with policy number and date of birth (YYYY-MM-DD). Never ask for OTP, PIN or card numbers."""
+    return _log("verify_caller", {"policy_id": policy_id, "dob": date_of_birth},
+                _post("/verify", {"policy_id": policy_id, "dob": date_of_birth}))
+
+def get_claim_status(policy_id: str, date_of_birth: str) -> dict:
+    """Get all claims, status and missing documents for a verified policy."""
+    return _log("get_claim_status", {"policy_id": policy_id, "dob": date_of_birth},
+                _post("/claim_status", {"policy_id": policy_id, "dob": date_of_birth}))
+
+def search_policy(question: str) -> dict:
+    """Search the Suraksha Health policy wording for the clause answering the question. Always cite the clause number."""
+    # Local lexical fallback. Replaced by Vertex AI Search when VERTEX_SEARCH_SERVING_CONFIG is set.
+    sc = os.environ.get("VERTEX_SEARCH_SERVING_CONFIG")
+    if sc:
+        try:
+            from google.cloud import discoveryengine_v1 as de
+            client = de.SearchServiceClient()
+            resp = client.search(de.SearchRequest(serving_config=sc, query=question, page_size=3))
+            hits = [{"clause": r.document.derived_struct_data.get("title", ""), "text": str(r.document.derived_struct_data.get("snippets", ""))} for r in resp.results]
+            return _log("search_policy", {"question": question}, {"source": "vertex_ai_search", "hits": hits})
+        except Exception as e:  # fall through to local
+            err = str(e)[:120]
+    text = open(DOC, encoding="utf-8").read()
+    parts = re.split(r"\n(?=## )", text)
+    words = set(re.findall(r"\w+", question.lower()))
+    scored = sorted(((len(words & set(re.findall(r"\w+", p.lower()))), p) for p in parts[1:]), reverse=True)[:2]
+    hits = [{"clause": p.split("\n")[0].lstrip("# "), "text": p.split("\n", 1)[1].strip()} for s, p in scored if s]
+    return _log("search_policy", {"question": question}, {"source": "local_fallback", "hits": hits})
+
+def request_nominee_change(policy_id: str, date_of_birth: str, new_nominee: str, caller_confirmed_readback: bool) -> dict:
+    """Change nominee. Only call with caller_confirmed_readback=True AFTER reading the new nominee name back and hearing an explicit yes."""
+    if not caller_confirmed_readback:
+        return _log("request_nominee_change", {"policy_id": policy_id, "dob": date_of_birth, "new_nominee": new_nominee},
+                    {"error": "read back the name and get an explicit yes first"})
+    return _log("request_nominee_change", {"policy_id": policy_id, "dob": date_of_birth, "new_nominee": new_nominee},
+                _post("/update_nominee", {"policy_id": policy_id, "dob": date_of_birth, "new_nominee": new_nominee, "confirmed": True}))
+
+def handoff_to_human(reason: str, policy_id: str = "") -> dict:
+    """Transfer to a human officer. Use whenever the caller asks, is upset, or the request is outside scope."""
+    return _log("handoff_to_human", {"reason": reason, "policy_id": policy_id}, _post("/handoff", {"reason": reason, "policy_id": policy_id}))

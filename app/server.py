@@ -1,0 +1,68 @@
+"""FastAPI bridge: browser mic (PCM16 16k) <-> ADK run_live <-> Gemini Live. Serves the UI."""
+import os, json, asyncio, base64, time
+from fastapi import FastAPI, WebSocket
+from fastapi.responses import FileResponse
+from google.adk.runners import Runner
+from google.adk.sessions import InMemorySessionService
+from google.adk.agents.run_config import RunConfig, StreamingMode
+from google.adk.agents.live_request_queue import LiveRequestQueue
+from google.genai import types
+from agent import root_agent
+import tools_impl
+
+app = FastAPI()
+sessions = InMemorySessionService()
+runner = Runner(app_name="claimsaathi", agent=root_agent, session_service=sessions)
+UI = os.path.join(os.path.dirname(__file__), "..", "ui", "index.html")
+# Prices are read from env so they stay as confirmed on Google's price page; never hard-coded guesses.
+USD_PER_M_IN = float(os.environ.get("USD_PER_M_AUDIO_IN_TOKENS", "0"))
+USD_PER_M_OUT = float(os.environ.get("USD_PER_M_AUDIO_OUT_TOKENS", "0"))
+USD_INR = float(os.environ.get("USD_INR", "90"))
+
+@app.get("/")
+def index(): return FileResponse(UI)
+
+@app.websocket("/ws")
+async def ws(sock: WebSocket):
+    await sock.accept()
+    sid = f"s{int(time.time()*1000)}"
+    await sessions.create_session(app_name="claimsaathi", user_id="demo", session_id=sid)
+    q = LiveRequestQueue()
+    cfg = RunConfig(
+        streaming_mode=StreamingMode.BIDI,
+        response_modalities=["AUDIO"],
+        input_audio_transcription=types.AudioTranscriptionConfig(),
+        output_audio_transcription=types.AudioTranscriptionConfig(),
+        speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Aoede"))),
+    )
+    t_last_user_audio = {"t": None}; first_audio = {"done": False}; tok = {"in": 0, "out": 0}
+    async def up():
+        while True:
+            m = await sock.receive()
+            if m.get("bytes"):
+                t_last_user_audio["t"] = time.time(); first_audio["done"] = False
+                q.send_realtime(types.Blob(data=m["bytes"], mime_type="audio/pcm;rate=16000"))
+            elif m.get("text") == "end": q.close(); return
+            elif m.get("type") == "websocket.disconnect": q.close(); return
+    async def down():
+        n = 0
+        async for ev in runner.run_live(user_id="demo", session_id=sid, live_request_queue=q, run_config=cfg):
+            if ev.content and ev.content.parts:
+                for p in ev.content.parts:
+                    if p.inline_data and p.inline_data.data:
+                        if not first_audio["done"] and t_last_user_audio["t"]:
+                            first_audio["done"] = True
+                            await sock.send_text(json.dumps({"latency_ms": int((time.time()-t_last_user_audio["t"])*1000)}))
+                        await sock.send_bytes(p.inline_data.data)
+            if ev.input_transcription and ev.input_transcription.text:
+                await sock.send_text(json.dumps({"role": "user", "text": ev.input_transcription.text, "partial": not ev.input_transcription.finished}))
+            if ev.output_transcription and ev.output_transcription.text:
+                await sock.send_text(json.dumps({"role": "agent", "text": ev.output_transcription.text, "partial": not ev.output_transcription.finished}))
+            um = getattr(ev, "usage_metadata", None)
+            if um:
+                tok["in"] += um.prompt_token_count or 0; tok["out"] += um.candidates_token_count or 0
+                inr = (tok["in"]*USD_PER_M_IN + tok["out"]*USD_PER_M_OUT)/1e6*USD_INR
+                await sock.send_text(json.dumps({"cost_inr": inr, "tokens": tok}))
+            while tools_impl.TRACE:
+                await sock.send_text(json.dumps({"trace": tools_impl.TRACE.pop(0)}))
+    await asyncio.gather(up(), down(), return_exceptions=True)

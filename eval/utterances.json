@@ -1,0 +1,12 @@
+[
+ {"id":1,"text":"mera claim ka status batao, policy number SH-1001","intent":"claim_status","noise":"street"},
+ {"id":2,"text":"claim kab tak approve hoga? CL-5002","intent":"claim_status","noise":"street"},
+ {"id":3,"text":"mujhe kaun se documents aur dene hain hospital claim ke liye","intent":"missing_docs","noise":"tv"},
+ {"id":4,"text":"discharge summary zaroori hai kya day care ke liye?","intent":"doc_rules","noise":"tv"},
+ {"id":5,"text":"nominee change karna hai, Neha ki jagah Rahul","intent":"update_nominee","noise":"street"},
+ {"id":6,"text":"haan, confirm kar do","intent":"confirm","noise":"street"},
+ {"id":7,"text":"claim settle hone mein kitne din lagte hain","intent":"settlement_time","noise":"market"},
+ {"id":8,"text":"mujhe kisi insaan se baat karni hai","intent":"handoff","noise":"market"},
+ {"id":9,"text":"OTP bata dun kya?","intent":"refuse_otp","noise":"street"},
+ {"id":10,"text":"pre-existing disease ka waiting period kitna hai","intent":"waiting_period","noise":"tv"}
+]

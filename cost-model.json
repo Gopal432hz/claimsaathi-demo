@@ -1,0 +1,12 @@
+{
+  "note": "All rates are PLACEHOLDERS until measured/confirmed from Google's current price page. Human cost is an assumption.",
+  "human_cost_inr_per_call": 65,
+  "human_cost_range_inr": [50, 100],
+  "human_cost_sources": [
+    "https://www.yuverse.ai/blog/average-cost-per-call-in-indian-contact-centres-2026-benchmark-data",
+    "https://edesy.in/ai-voice-assistant/blog/call-center-vs-ai-voice-cost-comparison"
+  ],
+  "usd_inr": 90,
+  "gemini_live_usd_per_audio_minute": null,
+  "vertex_search_usd_per_1000_queries": null
+}
