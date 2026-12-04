@@ -62,7 +62,7 @@ def get_claim_status(policy_id: str, date_of_birth: str) -> dict:
                 _post("/claim_status", {"policy_id": policy_id, "dob": date_of_birth}))
 
 def search_policy(question: str) -> dict:
-    """Search the Suraksha Health policy wording for the clause answering the question. Always cite the clause number."""
+    """Search the Suraksha Health policy wording for the clause answering a policy rule question (not for claim status). Cite a clause number only if clause_number is a real number in the hit."""
     # Local lexical fallback. Replaced by Vertex AI Search when VERTEX_SEARCH_SERVING_CONFIG is set.
     sc = os.environ.get("VERTEX_SEARCH_SERVING_CONFIG")
     if sc:
