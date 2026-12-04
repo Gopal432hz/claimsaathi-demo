@@ -68,7 +68,7 @@ async def ws(sock: WebSocket):
         response_modalities=["AUDIO"],
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),
-        speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Aoede"))),
+        speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=os.environ.get("VOICE_NAME", "Aoede")))),
     )
     t_last_user_audio = {"t": None}; first_audio = {"done": False}; tok = {"in": 0, "out": 0}
     if os.environ.get('GREET','content')=='content': q.send_content(types.Content(role="user", parts=[types.Part(text="[Call connected. Greet the caller briefly in Hinglish as ClaimSaathi from Suraksha Health and ask how you can help.]")]))
