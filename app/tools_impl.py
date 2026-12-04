@@ -69,7 +69,11 @@ def search_policy(question: str) -> dict:
             from google.cloud import discoveryengine_v1 as de
             client = de.SearchServiceClient()
             resp = client.search(de.SearchRequest(serving_config=sc, query=question, page_size=3))
-            hits = [{"clause": r.document.derived_struct_data.get("title", ""), "text": str(r.document.derived_struct_data.get("snippets", ""))} for r in resp.results]
+            hits = []
+            for r in resp.results:
+                d = dict(r.document.struct_data or {})
+                if d.get("text"): hits.append({"clause": d.get("title", ""), "text": d["text"]})
+            if not hits: raise RuntimeError("no vertex hits")
             return _log("search_policy", {"question": question}, {"source": "vertex_ai_search", "hits": hits})
         except Exception as e:  # fall through to local
             err = str(e)[:120]
