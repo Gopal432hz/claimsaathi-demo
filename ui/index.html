@@ -57,26 +57,35 @@ function upd(role,text,partial){
  else{el.firstChild.textContent=text;cur[role]=null}
  el.classList.toggle('live',partial);
  const l=$('log');l.scrollTop=l.scrollHeight}
-function play(buf){const i16=new Int16Array(buf),f=new Float32Array(i16.length);for(let i=0;i<i16.length;i++)f[i]=i16[i]/32768;
+function play(buf){if(!ctx)return;const i16=new Int16Array(buf),f=new Float32Array(i16.length);for(let i=0;i<i16.length;i++)f[i]=i16[i]/32768;
  const ab=ctx.createBuffer(1,f.length,24000);ab.copyToChannel(f,0);const s=ctx.createBufferSource();s.buffer=ab;s.connect(ctx.destination);
  playT=Math.max(playT,ctx.currentTime);s.start(playT);playT+=ab.duration}
+let gen=0;
+function resetUI(){gen++;cur={user:null,agent:null};playT=0;$('log').innerHTML='';$('trace').textContent='(none yet)';window.setCost(0);$('latency').textContent='-'}
 async function start(){
+ if(mic.dataset.busy)return;mic.dataset.busy='1';
+ try{
+ resetUI();const my=gen;
  ctx=new AudioContext(); if(ctx.state==='suspended')await ctx.resume(); // iOS/Android may ignore a requested rate, so we downsample to 16 kHz ourselves
  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:true}});
- ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws'+location.search);ws.binaryType='arraybuffer';
- ws.onmessage=e=>{ if(typeof e.data!=='string'){play(e.data);return}
+ const sock=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws'+location.search);sock.binaryType='arraybuffer';ws=sock;
+ sock.onmessage=e=>{ if(my!==gen)return; if(typeof e.data!=='string'){play(e.data);return}
   const m=JSON.parse(e.data);
   if(m.text)upd(m.role==='user'?'user':'agent',m.text,m.partial);
   if(m.trace)window.addTrace(m.trace);
   if(m.cost_inr!==undefined)window.setCost(m.cost_inr);
   if(m.latency_ms)window.setLatency(m.latency_ms)};
- ws.onclose=()=>{if(mic.textContent==='End call')stop()};
+ sock.onclose=()=>{if(my===gen&&mic.textContent==='End call')stop()};
  const src=ctx.createMediaStreamSource(stream);proc=ctx.createScriptProcessor(2048,1,1);
- proc.onaudioprocess=e=>{if(ws.readyState!==1)return;const f0=e.inputBuffer.getChannelData(0),r=ctx.sampleRate/16000,n=Math.floor(f0.length/r),o=new Int16Array(n);
-  for(let i=0;i<n;i++){let a=Math.floor(i*r),b=Math.max(a+1,Math.floor((i+1)*r)),sum=0;for(let j=a;j<b&&j<f0.length;j++)sum+=f0[j];o[i]=Math.max(-1,Math.min(1,sum/(b-a)))*32767}ws.send(o.buffer)};
+ proc.onaudioprocess=e=>{if(my!==gen||sock.readyState!==1)return;const f0=e.inputBuffer.getChannelData(0),r=ctx.sampleRate/16000,n=Math.floor(f0.length/r),o=new Int16Array(n);
+  for(let i=0;i<n;i++){let a=Math.floor(i*r),b=Math.max(a+1,Math.floor((i+1)*r)),sum=0;for(let j=a;j<b&&j<f0.length;j++)sum+=f0[j];o[i]=Math.max(-1,Math.min(1,sum/(b-a)))*32767}sock.send(o.buffer)};
  src.connect(proc);proc.connect(ctx.destination);
- mic.textContent='End call';mic.classList.add('on');$('status').textContent='live';}
-function stop(){try{ws.send('end');ws.close()}catch(e){};stream&&stream.getTracks().forEach(t=>t.stop());proc&&proc.disconnect();ctx&&ctx.close();
- mic.textContent='Start call';mic.classList.remove('on');$('status').textContent='idle'}
+ mic.textContent='End call';mic.classList.add('on');$('status').textContent='live';
+ }catch(err){stop();$('status').textContent='mic blocked or unavailable'}
+ finally{delete mic.dataset.busy}}
+function stop(){gen++;const s0=ws;try{s0&&s0.readyState===1&&s0.send('end')}catch(e){};try{s0&&s0.close()}catch(e){};ws=null;
+ stream&&stream.getTracks().forEach(t=>t.stop());proc&&(proc.onaudioprocess=null,proc.disconnect());try{ctx&&ctx.close()}catch(e){};stream=proc=ctx=null;
+ cur={user:null,agent:null};
+ mic.textContent='Start call';mic.classList.remove('on');if($('status').textContent==='live')$('status').textContent='idle'}
 mic.onclick=()=>mic.textContent==='Start call'?start():stop();
 </script></html>
