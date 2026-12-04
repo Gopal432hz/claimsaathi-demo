@@ -28,14 +28,24 @@ USD_PER_M_OUT = float(os.environ.get("USD_PER_M_AUDIO_OUT_TOKENS", "12.0"))
 USD_INR = float(os.environ.get("USD_INR", "90"))
 
 ACCESS_CODE = os.environ.get("ACCESS_CODE", "")
+JUDGE_CODE = os.environ.get("JUDGE_CODE", "")
 # Hard spend guard. Cap is on the app's own conservative cost estimate (audio token prices x usage, context re-counted each turn).
-# SPEND_BASELINE_INR covers earlier testing before this counter existed. Counter lives in memory: run with max-instances=1, min-instances=1.
+# Two separate pools: the owner pool (CAP_INR) and a judge pool (JUDGE_CAP_INR) with its own code, so judge traffic cannot eat the owner budget.
+# SPEND_BASELINE_INR covers earlier testing before this counter existed. Counters live in memory: run with max-instances=1, min-instances=1.
 CAP_INR = float(os.environ.get("CAP_INR", "500"))
+JUDGE_CAP_INR = float(os.environ.get("JUDGE_CAP_INR", "1200"))
 SPEND = {"inr": float(os.environ.get("SPEND_BASELINE_INR", "30")), "calls": 0, "active": 0, "blocked": 0}
+SPEND_J = {"inr": float(os.environ.get("JUDGE_BASELINE_INR", "0")), "calls": 0, "active": 0, "blocked": 0}
 MAX_CALL_SECONDS = int(os.environ.get("MAX_CALL_SECONDS", "480"))
 MAX_CONCURRENT = int(os.environ.get("MAX_CONCURRENT", "6"))
-def cap_hit(): return SPEND["inr"] >= CAP_INR
-def allowed(k): return (not ACCESS_CODE) or k == ACCESS_CODE
+def role(k):
+    if ACCESS_CODE and k == ACCESS_CODE: return "owner"
+    if JUDGE_CODE and k == JUDGE_CODE: return "judge"
+    return "owner" if not ACCESS_CODE and not JUDGE_CODE else None
+def pool(r): return (SPEND_J, JUDGE_CAP_INR) if r == "judge" else (SPEND, CAP_INR)
+def cap_hit(r="owner"):
+    p, c = pool(r); return p["inr"] >= c
+def allowed(k): return role(k) is not None
 
 @app.get("/")
 def index(k: str = ""):
@@ -44,8 +54,10 @@ def index(k: str = ""):
 
 @app.get("/spend")
 def spend(k: str = ""):
-    if not allowed(k): return PlainTextResponse("Not found", status_code=404)
-    return {**SPEND, "cap_inr": CAP_INR, "cap_hit": cap_hit()}
+    r = role(k)
+    if r is None: return PlainTextResponse("Not found", status_code=404)
+    p, c = pool(r)
+    return {**p, "pool": r, "cap_inr": c, "cap_hit": cap_hit(r)}
 
 @app.get("/healthz")
 def healthz(): return {"ok": True}
@@ -55,12 +67,13 @@ async def ws(sock: WebSocket):
     if not allowed(sock.query_params.get("k", "")):
         await sock.close(code=1008); return
     await sock.accept()
-    if cap_hit() or SPEND["active"] >= MAX_CONCURRENT:
-        SPEND["blocked"] += 1
-        msg = "Demo budget reached. This demo is paused." if cap_hit() else "Demo is busy, please try again in a minute."
-        await sock.send_text(json.dumps({"role": "agent", "text": msg, "partial": False, "error": "cap" if cap_hit() else "busy"}))
+    R = role(sock.query_params.get("k", "")); S, _CAP = pool(R)
+    if cap_hit(R) or S["active"] >= MAX_CONCURRENT:
+        S["blocked"] += 1
+        msg = "Demo budget reached. This demo is paused." if cap_hit(R) else "Demo is busy, please try again in a minute."
+        await sock.send_text(json.dumps({"role": "agent", "text": msg, "partial": False, "error": "cap" if cap_hit(R) else "busy"}))
         await sock.close(code=1013); return
-    SPEND["active"] += 1; SPEND["calls"] += 1; t_start = time.time(); prev_inr = {"v": 0.0}
+    S["active"] += 1; S["calls"] += 1; t_start = time.time(); prev_inr = {"v": 0.0}
     sid = f"s{int(time.time()*1000)}"
     await sessions.create_session(app_name="claimsaathi", user_id="demo", session_id=sid)
     q = LiveRequestQueue()
@@ -109,9 +122,9 @@ async def ws(sock: WebSocket):
             if um:
                 tok["in"] += um.prompt_token_count or 0; tok["out"] += um.candidates_token_count or 0
                 inr = (tok["in"]*USD_PER_M_IN + tok["out"]*USD_PER_M_OUT)/1e6*USD_INR
-                SPEND["inr"] += max(0.0, inr - prev_inr["v"]); prev_inr["v"] = inr
+                S["inr"] += max(0.0, inr - prev_inr["v"]); prev_inr["v"] = inr
                 await sock.send_text(json.dumps({"cost_inr": inr, "tokens": tok}))
-                if cap_hit() or time.time() - t_start > MAX_CALL_SECONDS:
+                if cap_hit(R) or time.time() - t_start > MAX_CALL_SECONDS:
                     await sock.send_text(json.dumps({"role": "agent", "text": "Demo budget or call time limit reached. Ending call.", "partial": False, "error": "cap"}))
                     stop["v"] = True; q.close(); await sock.close(code=1013); return
             while tools_impl.TRACE:
@@ -138,4 +151,4 @@ async def ws(sock: WebSocket):
     try:
         await asyncio.gather(up_wrap(), down(), return_exceptions=True)
     finally:
-        SPEND["active"] -= 1
+        S["active"] -= 1
