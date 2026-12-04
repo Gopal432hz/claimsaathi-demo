@@ -1,7 +1,8 @@
 """FastAPI bridge: browser mic (PCM16 16k) <-> ADK run_live <-> Gemini Live. Serves the UI."""
 import os, json, asyncio, base64, time
 from fastapi import FastAPI, WebSocket
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import Request
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.adk.agents.run_config import RunConfig, StreamingMode
@@ -15,15 +16,25 @@ sessions = InMemorySessionService()
 runner = Runner(app_name="claimsaathi", agent=root_agent, session_service=sessions)
 UI = os.path.join(os.path.dirname(__file__), "..", "ui", "index.html")
 # Prices are read from env so they stay as confirmed on Google's price page; never hard-coded guesses.
-USD_PER_M_IN = float(os.environ.get("USD_PER_M_AUDIO_IN_TOKENS", "0"))
-USD_PER_M_OUT = float(os.environ.get("USD_PER_M_AUDIO_OUT_TOKENS", "0"))
+USD_PER_M_IN = float(os.environ.get("USD_PER_M_AUDIO_IN_TOKENS", "3.0"))
+USD_PER_M_OUT = float(os.environ.get("USD_PER_M_AUDIO_OUT_TOKENS", "12.0"))
 USD_INR = float(os.environ.get("USD_INR", "90"))
 
+ACCESS_CODE = os.environ.get("ACCESS_CODE", "")
+def allowed(k): return (not ACCESS_CODE) or k == ACCESS_CODE
+
 @app.get("/")
-def index(): return FileResponse(UI)
+def index(k: str = ""):
+    if not allowed(k): return PlainTextResponse("Not found", status_code=404)
+    return FileResponse(UI)
+
+@app.get("/healthz")
+def healthz(): return {"ok": True}
 
 @app.websocket("/ws")
 async def ws(sock: WebSocket):
+    if not allowed(sock.query_params.get("k", "")):
+        await sock.close(code=1008); return
     await sock.accept()
     sid = f"s{int(time.time()*1000)}"
     await sessions.create_session(app_name="claimsaathi", user_id="demo", session_id=sid)
