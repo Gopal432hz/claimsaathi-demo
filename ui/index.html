@@ -47,7 +47,7 @@ window.setCost=v=>$('aiCost').textContent='Rs '+v.toFixed(2);
 window.setLatency=ms=>$('latency').textContent=ms;
 
 // ---- voice wiring ----
-let ws,ctx,proc,stream,playT=0,cur={user:null,agent:null};
+let ws,ctx,proc,stream,playT=0,srcs=[],cur={user:null,agent:null};
 const mic=$('mic');
 function upd(role,text,partial){
  // partial chunks append; the final message carries the full sentence and replaces the caption
@@ -58,10 +58,11 @@ function upd(role,text,partial){
  el.classList.toggle('live',partial);
  const l=$('log');l.scrollTop=l.scrollHeight}
 function play(buf){if(!ctx)return;const i16=new Int16Array(buf),f=new Float32Array(i16.length);for(let i=0;i<i16.length;i++)f[i]=i16[i]/32768;
- const ab=ctx.createBuffer(1,f.length,24000);ab.copyToChannel(f,0);const s=ctx.createBufferSource();s.buffer=ab;s.connect(ctx.destination);
+ const ab=ctx.createBuffer(1,f.length,24000);ab.copyToChannel(f,0);const s=ctx.createBufferSource();s.buffer=ab;s.connect(ctx.destination);srcs.push(s);s.onended=()=>{srcs=srcs.filter(x=>x!==s)};
  playT=Math.max(playT,ctx.currentTime);s.start(playT);playT+=ab.duration}
 let gen=0;
-function resetUI(){gen++;cur={user:null,agent:null};playT=0;$('log').innerHTML='';$('trace').textContent='(none yet)';window.setCost(0);$('latency').textContent='-'}
+function flushAudio(){srcs.forEach(s=>{try{s.onended=null;s.stop()}catch(e){}});srcs=[];playT=0}
+function resetUI(){flushAudio();gen++;cur={user:null,agent:null};playT=0;$('log').innerHTML='';$('trace').textContent='(none yet)';window.setCost(0);$('latency').textContent='-'}
 async function start(){
  if(mic.dataset.busy)return;mic.dataset.busy='1';
  try{
@@ -71,6 +72,7 @@ async function start(){
  const sock=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws'+location.search);sock.binaryType='arraybuffer';ws=sock;
  sock.onmessage=e=>{ if(my!==gen)return; if(typeof e.data!=='string'){play(e.data);return}
   const m=JSON.parse(e.data);
+  if(m.interrupted){flushAudio();if(cur.agent){cur.agent=null}return}
   if(m.text)upd(m.role==='user'?'user':'agent',m.text,m.partial);
   if(m.trace)window.addTrace(m.trace);
   if(m.cost_inr!==undefined)window.setCost(m.cost_inr);

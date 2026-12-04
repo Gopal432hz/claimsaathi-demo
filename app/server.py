@@ -67,6 +67,12 @@ async def ws(sock: WebSocket):
     cfg = RunConfig(
         streaming_mode=StreamingMode.BIDI,
         response_modalities=["AUDIO"],
+        realtime_input_config=types.RealtimeInputConfig(
+            activity_handling=types.ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
+            automatic_activity_detection=types.AutomaticActivityDetection(
+                start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
+                end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_LOW,
+                prefix_padding_ms=120, silence_duration_ms=700)),
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),
         speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=os.environ.get("VOICE_NAME", "Aoede")))),
@@ -85,6 +91,9 @@ async def ws(sock: WebSocket):
     async def down_once():
         n = 0
         async for ev in runner.run_live(user_id="demo", session_id=sid, live_request_queue=q, run_config=cfg):
+            if getattr(ev, "interrupted", False):
+                log.info("barge-in: model turn interrupted (sid=%s)", sid)
+                await sock.send_text(json.dumps({"interrupted": True}))
             if ev.content and ev.content.parts:
                 for p in ev.content.parts:
                     if p.inline_data and p.inline_data.data:
