@@ -70,6 +70,7 @@ async function start(){
   if(m.trace)window.addTrace(m.trace);
   if(m.cost_inr!==undefined)window.setCost(m.cost_inr);
   if(m.latency_ms)window.setLatency(m.latency_ms)};
+ ws.onclose=()=>{if(mic.textContent==='End call')stop()};
  const src=ctx.createMediaStreamSource(stream);proc=ctx.createScriptProcessor(2048,1,1);
  proc.onaudioprocess=e=>{if(ws.readyState!==1)return;const f0=e.inputBuffer.getChannelData(0),r=ctx.sampleRate/16000,n=Math.floor(f0.length/r),o=new Int16Array(n);
   for(let i=0;i<n;i++){let a=Math.floor(i*r),b=Math.max(a+1,Math.floor((i+1)*r)),sum=0;for(let j=a;j<b&&j<f0.length;j++)sum+=f0[j];o[i]=Math.max(-1,Math.min(1,sum/(b-a)))*32767}ws.send(o.buffer)};
