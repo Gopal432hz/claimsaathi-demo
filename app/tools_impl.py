@@ -5,7 +5,40 @@ API = os.environ.get("INSURER_API", "http://127.0.0.1:8081")
 DOC = os.path.join(os.path.dirname(__file__), "..", "docs", "suraksha-policy-wording.md")
 TRACE = []  # (name, args, result) recorded for the UI trace panel
 
+import datetime
+MONTHS = {m: i for i, m in enumerate("january february march april may june july august september october november december".split(), 1)}
+
+def norm_policy(v):
+    """'sh1001', 'SH 1001', 'S H - 1 0 0 1' -> 'SH-1001'."""
+    t = re.sub(r"[^A-Za-z0-9]", "", str(v)).upper()
+    m = re.fullmatch(r"([A-Z]+)(\d+)", t)
+    return f"{m.group(1)}-{m.group(2)}" if m else str(v).strip().upper()
+
+def norm_dob(v):
+    """Accepts 1990-04-12, 12/04/1990, 12-04-1990 (day first, Indian style), '12 April 1990', 'April 12, 1990', '12th Apr 1990' -> YYYY-MM-DD."""
+    t = str(v).strip().lower()
+    m = re.fullmatch(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", t)
+    if m: y, mo, d = map(int, m.groups())
+    else:
+        m = re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})", t)
+        if m: d, mo, y = map(int, m.groups())
+        else:
+            t2 = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", t).replace(",", " ")
+            m = re.search(r"(\d{1,2})\s+([a-z]{3,9})\s+(\d{4})", t2)
+            if m: d, mo, y = int(m.group(1)), None, int(m.group(3)); mn = m.group(2)
+            else:
+                m = re.search(r"([a-z]{3,9})\s+(\d{1,2})\s+(\d{4})", t2)
+                if not m: return str(v).strip()
+                mn, d, y = m.group(1), int(m.group(2)), int(m.group(3))
+            mo = next((i for k, i in MONTHS.items() if k.startswith(mn[:3])), None)
+            if not mo: return str(v).strip()
+    try: return datetime.date(y, mo, d).isoformat()
+    except ValueError: return str(v).strip()
+
 def _post(path, body):
+    body = dict(body)
+    if "policy_id" in body: body["policy_id"] = norm_policy(body["policy_id"])
+    if "dob" in body: body["dob"] = norm_dob(body["dob"])
     req = urllib.request.Request(API + path, json.dumps(body).encode(), {"content-type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
