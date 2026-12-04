@@ -11,6 +11,12 @@ from google.genai import types
 from agent import root_agent
 import tools_impl
 
+# ADK only treats Gemini 3.x Live models as 'new style' (send_realtime_input(audio=...), tool turns).
+# gemini-4-live needs the same handling, otherwise mic audio is sent via the deprecated media= path and never answered.
+from google.adk.utils import model_name_utils as _mnu
+_orig_3x = _mnu._is_gemini_3_x_live
+_mnu._is_gemini_3_x_live = lambda m: _orig_3x(m) or "gemini-4-live" in (m or "")
+
 app = FastAPI()
 sessions = InMemorySessionService()
 runner = Runner(app_name="claimsaathi", agent=root_agent, session_service=sessions)
@@ -47,7 +53,7 @@ async def ws(sock: WebSocket):
         speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Aoede"))),
     )
     t_last_user_audio = {"t": None}; first_audio = {"done": False}; tok = {"in": 0, "out": 0}
-    q.send_content(types.Content(role="user", parts=[types.Part(text="[Call connected. Greet the caller briefly in Hinglish as ClaimSaathi from Suraksha Health and ask how you can help.]")]))
+    if os.environ.get('GREET','content')=='content': q.send_content(types.Content(role="user", parts=[types.Part(text="[Call connected. Greet the caller briefly in Hinglish as ClaimSaathi from Suraksha Health and ask how you can help.]")]))
     async def up():
         while True:
             m = await sock.receive()
