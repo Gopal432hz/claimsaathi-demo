@@ -1,5 +1,6 @@
 """FastAPI bridge: browser mic (PCM16 16k) <-> ADK run_live <-> Gemini Live. Serves the UI."""
-import os, json, asyncio, base64, time
+import os, json, asyncio, base64, time, logging, traceback
+log = logging.getLogger('claimsaathi'); logging.basicConfig(level=logging.INFO)
 from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi import Request
@@ -71,7 +72,7 @@ async def ws(sock: WebSocket):
         speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=os.environ.get("VOICE_NAME", "Aoede")))),
     )
     t_last_user_audio = {"t": None}; first_audio = {"done": False}; tok = {"in": 0, "out": 0}
-    if os.environ.get('GREET','content')=='content': q.send_content(types.Content(role="user", parts=[types.Part(text="[Call connected. Greet the caller briefly in Hinglish as ClaimSaathi from Suraksha Health and ask how you can help.]")]))
+    if os.environ.get('GREET','content')=='content': q.send_content(types.Content(role="user", parts=[types.Part(text="[Call connected. Greet in ONE short sentence only, exactly like: 'Namaste, main ClaimSaathi, Suraksha Health se. Kaise madad kar sakti hoon?' Then stop and wait.]")]))
     async def up():
         while True:
             m = await sock.receive()
@@ -80,7 +81,8 @@ async def ws(sock: WebSocket):
                 q.send_realtime(types.Blob(data=m["bytes"], mime_type="audio/pcm;rate=16000"))
             elif m.get("text") == "end": q.close(); return
             elif m.get("type") == "websocket.disconnect": q.close(); return
-    async def down():
+    stop = {"v": False}
+    async def down_once():
         n = 0
         async for ev in runner.run_live(user_id="demo", session_id=sid, live_request_queue=q, run_config=cfg):
             if ev.content and ev.content.parts:
@@ -102,10 +104,29 @@ async def ws(sock: WebSocket):
                 await sock.send_text(json.dumps({"cost_inr": inr, "tokens": tok}))
                 if cap_hit() or time.time() - t_start > MAX_CALL_SECONDS:
                     await sock.send_text(json.dumps({"role": "agent", "text": "Demo budget or call time limit reached. Ending call.", "partial": False, "error": "cap"}))
-                    q.close(); await sock.close(code=1013); return
+                    stop["v"] = True; q.close(); await sock.close(code=1013); return
             while tools_impl.TRACE:
                 await sock.send_text(json.dumps({"trace": tools_impl.TRACE.pop(0)}))
+    async def down():
+        tries = 0
+        while not stop["v"]:
+            t0 = time.time()
+            try:
+                await down_once()
+                log.warning("live session ended without error after %.1fs (sid=%s)", time.time()-t0, sid)
+            except Exception as e:
+                log.error("live session error after %.1fs (sid=%s): %r\n%s", time.time()-t0, sid, e, traceback.format_exc()[-1500:])
+            if stop["v"] or up_task["done"]: return
+            tries += 1
+            if tries > 3:
+                await sock.send_text(json.dumps({"role": "agent", "text": "Connection lost. Please press End call and Start call again.", "partial": False, "error": "dropped"})); return
+            log.warning("restarting live session, try %d (sid=%s)", tries, sid)
+            await asyncio.sleep(0.3)
+    up_task = {"done": False}
+    async def up_wrap():
+        try: await up()
+        finally: up_task["done"] = True
     try:
-        await asyncio.gather(up(), down(), return_exceptions=True)
+        await asyncio.gather(up_wrap(), down(), return_exceptions=True)
     finally:
         SPEND["active"] -= 1
