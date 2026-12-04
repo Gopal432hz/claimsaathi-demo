@@ -35,6 +35,13 @@ header span{font-size:13px;opacity:.9;text-align:right}
 <div class="card" style="margin-top:12px"><b>Cost per call vs human</b>
 <div class="kpi"><div><b id="aiCost">Rs 0.00</b>AI (measured)</div><div><b id="humanCost">Rs 65</b>Human (assumed)</div><div><b id="latency">-</b>first audio (ms)</div></div>
 <small>Human cost is an assumption (range Rs 50-100); sources in cost-model.json. AI cost computed from measured usage.</small></div>
+<div class="card" style="margin-top:12px;background:#eef4ff"><b>Try this (all data is fictional)</b>
+<ol style="margin:6px 0 4px 18px;padding:0;font-size:14px;line-height:1.5">
+<li>Tap <b>Start call</b>, allow the mic, wear headphones.</li>
+<li>Verify yourself: name <b>Rohan Mehta</b>, policy number <b>SH1001</b>, date of birth <b>12 April 1990</b>. Hindi, English or Hinglish all work.</li>
+<li>After verification, ask anything: claim status, what the policy covers (try "is diabetes covered?"), or change your nominee (the agent reads the name back and waits for your yes).</li>
+</ol>
+<small>Other test policies: SH1002 (born 3 Sep 1985), SH1003 (born 27 Jan 1993). The agent never asks for an OTP or PIN.</small></div>
 </section></main>
 <script>
 // Hooks for the voice backend: addTurn(role,text,clause), addTrace(obj), setCost(inr), setLatency(ms)
