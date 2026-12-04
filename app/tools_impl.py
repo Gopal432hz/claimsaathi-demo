@@ -53,8 +53,13 @@ def _log(name, args, res):
 
 def verify_caller(policy_id: str, date_of_birth: str) -> dict:
     """Verify the caller with policy number and date of birth (YYYY-MM-DD). Never ask for OTP, PIN or card numbers."""
-    return _log("verify_caller", {"policy_id": policy_id, "dob": date_of_birth},
-                _post("/verify", {"policy_id": policy_id, "dob": date_of_birth}))
+    res = _log("verify_caller", {"policy_id": policy_id, "dob": date_of_birth},
+               _post("/verify", {"policy_id": policy_id, "dob": date_of_birth}))
+    if res.get("verified"):
+        # Fetch the claims in the same step so the agent never speaks about a claim before it has the data.
+        cs = get_claim_status(policy_id, date_of_birth)
+        res = dict(res, claims=cs.get("claims", []))
+    return res
 
 def get_claim_status(policy_id: str, date_of_birth: str) -> dict:
     """Get all claims, status and missing documents for a verified policy."""
